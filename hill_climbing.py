@@ -172,6 +172,50 @@ def histogram_metric(metrics: List[float], bins: int, xlabel: str, title: str, s
         plt.close()
     if show and not save_as:
         plt.show()
+    plt.close()
+
+
+def plot_board(board, title="Tabuleiro 8 Rainhas", save_as: str = None, show: bool = False):
+    """
+    Visualiza o tabuleiro das 8 rainhas com matplotlib.
+    Usa quadrados brancos e pretos alternados e ícones de rainhas.
+    """
+    n = len(board)
+    board_pattern = np.zeros((n, n))
+    for i in range(n):
+        for j in range(n):
+            if (i + j) % 2 == 0:
+                board_pattern[i, j] = 0.8
+            else:
+                board_pattern[i, j] = 0.2
+
+    fig, ax = plt.subplots(figsize=(6, 6))
+    ax.imshow(board_pattern, cmap="gray", vmin=0, vmax=1)
+
+    # adiciona as rainhas
+    for col, row in enumerate(board):
+        ax.text(
+            col, row, "♛", ha="center", va="center",
+            fontsize=28, color="crimson"
+        )
+
+    # ajustes visuais
+    ax.set_xticks(range(n))
+    ax.set_yticks(range(n))
+    ax.set_xticklabels(range(1, n + 1))
+    ax.set_yticklabels(range(1, n + 1))
+    ax.set_title(title, fontsize=14)
+    ax.tick_params(left=False, bottom=False, labelsize=10)
+    plt.gca().invert_yaxis()
+    plt.tight_layout()
+
+    if save_as:
+        plt.savefig(save_as, dpi=200)
+    
+    if show and not save_as:
+        plt.show()
+    
+    plt.close(fig)
 
 
 # ---------- experiments and CLI ----------
@@ -212,40 +256,63 @@ def main():
     boxplot_dir = os.path.join(output_dir, "boxplot")
     histogram_dir = os.path.join(output_dir, "histogram")
     plots_dir = os.path.join(output_dir, "plots")
-    for d in [csv_dir, boxplot_dir, histogram_dir, plots_dir]:
+    solutions_dir = os.path.join(output_dir, "solutions")
+    for d in [csv_dir, boxplot_dir, histogram_dir, plots_dir, solutions_dir]:
         if not os.path.exists(d):
             os.makedirs(d)
 
     climber = HillClimber(n=8, max_iters=args.iters, allow_sideways=(args.sideways>0), max_sideways=args.sideways)
 
+    show_plots = not args.no_display
+
     if args.vary_restarts:
         summary = []
-        for r in args.vary_restarts:
-            print(f"Running trials for restarts={r} ...")
-            res = run_trials(climber, restarts=r, trials=args.trials, seed=args.seed)
-            save_results_csv(os.path.join(csv_dir, f'results_restarts_{r}.csv'), res)
+        for r_idx, r_val in enumerate(args.vary_restarts):
+            print(f"Running trials for restarts={r_val} ...")
+            results = run_trials(climber, restarts=r_val, trials=args.trials, seed=args.seed)
+            save_results_csv(os.path.join(csv_dir, f'results_restarts_{r_val}.csv'), results)
 
-            times = [x['time_s'] for x in res]
-            succ = sum(1 for x in res if x['success'])
-            summary.append((r, succ/args.trials, statistics.mean(times)))
+            for t_idx, res in enumerate(results):
+                if res['success']:
+                    board = res['solution']
+                    plot_board(
+                        board,
+                        title=f"Solução (restarts={r_val}, trial={t_idx+1})",
+                        save_as=os.path.join(solutions_dir, f'solution_restarts_{r_val}_trial_{t_idx+1}.png'),
+                        show=False
+                    )
 
-            boxplot_metric(times, 'Tempo (s)', f'Tempo (s) — restarts={r}', save_as=os.path.join(boxplot_dir, f'box_times_restarts_{r}.png'))
-            histogram_metric([x['total_iterations'] for x in res], bins=20, xlabel='Iterações', title=f'Hist Iterações — restarts={r}', save_as=os.path.join(histogram_dir, f'hist_iters_restarts_{r}.png'))
+            times = [x['time_s'] for x in results]
+            succ = sum(1 for x in results if x['success'])
+            summary.append((r_val, succ/args.trials, statistics.mean(times)))
+
+            boxplot_metric(times, 'Tempo (s)', f'Tempo (s) — restarts={r_val}', save_as=os.path.join(boxplot_dir, f'box_times_restarts_{r_val}.png'), show=show_plots)
+            histogram_metric([x['total_iterations'] for x in results], bins=20, xlabel='Iterações', title=f'Hist Iterações — restarts={r_val}', save_as=os.path.join(histogram_dir, f'hist_iters_restarts_{r_val}.png'), show=show_plots)
 
         xs = [s[0] for s in summary]
         ys = [s[1]*100 for s in summary]
-        plot_success_rate(xs, ys, xlabel='max_restarts', ylabel='% Sucesso', title='Taxa de sucesso vs max_restarts', save_as=os.path.join(plots_dir, 'success_vs_restarts.png'))
+        plot_success_rate(xs, ys, xlabel='max_restarts', ylabel='% Sucesso', title='Taxa de sucesso vs max_restarts', save_as=os.path.join(plots_dir, 'success_vs_restarts.png'), show=show_plots)
 
         print('Experimentos concluídos. CSVs e PNGs salvos.')
 
     else:
         print(f'Running {args.trials} trials with restarts={args.restarts} ...')
-        res = run_trials(climber, restarts=args.restarts, trials=args.trials, seed=args.seed)
-        save_results_csv(os.path.join(csv_dir, 'results_summary.csv'), res)
+        results = run_trials(climber, restarts=args.restarts, trials=args.trials, seed=args.seed)
+        save_results_csv(os.path.join(csv_dir, 'results_summary.csv'), results)
 
-        times = [x['time_s'] for x in res]
-        boxplot_metric(times, 'Tempo (s)', 'Boxplot de tempos', save_as=os.path.join(boxplot_dir, 'box_times.png'))
-        histogram_metric([x['total_iterations'] for x in res], bins=20, xlabel='Iterações', title='Hist Iterações', save_as=os.path.join(histogram_dir, 'hist_iters.png'))
+        for t_idx, res in enumerate(results):
+            if res['success']:
+                board = res['solution']
+                plot_board(
+                    board,
+                    title=f"Solução (trial={t_idx+1})",
+                    save_as=os.path.join(solutions_dir, f'solution_trial_{t_idx+1}.png'),
+                    show=False
+                )
+
+        times = [x['time_s'] for x in results]
+        boxplot_metric(times, 'Tempo (s)', 'Boxplot de tempos', save_as=os.path.join(boxplot_dir, 'box_times.png'), show=show_plots)
+        histogram_metric([x['total_iterations'] for x in results], bins=20, xlabel='Iterações', title='Hist Iterações', save_as=os.path.join(histogram_dir, 'hist_iters.png'), show=show_plots)
 
         print('Experimento concluído. CSV e PNGs salvos.')
 
